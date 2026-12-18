@@ -1546,4 +1546,75 @@ export class AuraRuntime {
       throw err;
     }
   }
+
+  // --- Public entry: scripted local protocol trace (no model, no key) ---
+  // Walks the loaded network exactly the way run() traverses it and emits the
+  // same events, but composes each agent's output locally, so a visitor (or a
+  // conformance page) can watch the full delegation graph execute with no
+  // router configured. Outputs are labeled as a local trace, never presented
+  // as model answers.
+  async runSpecDemo(request, { delayMs = 0 } = {}) {
+    if (!this.network) throw new Error("No network loaded.");
+    this._invocations = 0;
+    this._remoteCalls = 0;
+    this._startedAt = Date.now();
+    const front = (this.network.metadata && this.network.metadata.front_agent) || this.network.front_agent;
+    this.onEvent({ type: "run_start", request, front });
+    try {
+      const out = await this._specDemoAgent(front, { request }, 0, [], delayMs);
+      this.onEvent({
+        type: "run_done",
+        output: out,
+        invocations: this._invocations,
+        remoteCalls: this._remoteCalls,
+        elapsedMs: Date.now() - this._startedAt,
+        mode: "spec_demo"
+      });
+      return out;
+    } catch (err) {
+      this.onEvent({
+        type: "run_error",
+        error: err && err.message ? err.message : String(err),
+        elapsedMs: Date.now() - this._startedAt,
+        mode: "spec_demo"
+      });
+      throw err;
+    }
+  }
+
+  async _specDemoAgent(name, input, depth, stack, delayMs) {
+    if (depth > this.limits.max_composition_depth) throw new Error("Composition depth limit reached.");
+    if (++this._invocations > this.limits.max_agent_invocations) throw new Error("Agent-invocation limit reached.");
+    if ((Date.now() - this._startedAt) / 1000 > this.limits.max_elapsed_seconds) throw new Error("Elapsed-time limit reached.");
+    const agent = this.agents.get(name);
+    if (!agent) throw new Error("Unknown agent: " + name);
+    this.onEvent({ type: "agent_start", agent: name, depth, input });
+    if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
+
+    const requestText = typeof input === "string"
+      ? input
+      : String((input && (input.request || input.input)) || JSON.stringify(input || ""));
+    const children = (agent.tools || [])
+      .filter((t) => typeof t === "string" && this.agents.has(t) && !stack.includes(t));
+    const childOutputs = [];
+    for (const childName of children) {
+      const args = { request: requestText };
+      this.onEvent({ type: "agent_delegate", from: name, to: childName, depth: depth + 1, input: args });
+      const childOut = await this._specDemoAgent(childName, args, depth + 1, [...stack, name], delayMs);
+      childOutputs.push(childName + ": " + childOut);
+    }
+
+    const role = (agent.function && agent.function.description) || ("the " + name + " agent");
+    let out;
+    if (childOutputs.length) {
+      out = "[spec demo - local trace] " + name + " (" + role + ") coordinated " +
+        childOutputs.length + " agent(s) on \"" + requestText + "\". " + childOutputs.join(" ");
+    } else {
+      out = "[spec demo - local trace] " + name + " (" + role + ") completed its step on \"" +
+        requestText + "\" locally, with no model call.";
+    }
+    if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
+    this.onEvent({ type: "agent_done", agent: name, depth, output: out });
+    return out;
+  }
 }
