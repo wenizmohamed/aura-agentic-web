@@ -1447,6 +1447,7 @@
         <button class="nav-tab" type="button" data-nav="router">API Keys &amp; Peers</button>
         <button class="nav-tab" type="button" data-nav="validator">Validator</button>
         <button class="nav-tab" type="button" data-nav="audit">Spec Audit</button>
+        <a class="nav-tab" style="text-decoration:none" href="/controls.html">Persona Switch</a>
       </nav>
 
       <div class="nav-right">
@@ -1530,12 +1531,12 @@
           </div>
 
           <div class="composer-box">
-            <input id="q" placeholder="Type any task or pick an example below..." autocomplete="off" />
+            <input id="q" data-agent-check="input" placeholder="Type any task or pick an example below..." autocomplete="off" />
             <div class="composer-actions">
               <span class="composer-hint" id="herodemonote">Full 5-agent workflow in ~2s</span>
               <div class="composer-btns">
                 <button class="btn ember sm" id="demosend" type="button" title="Run the loaded 5-agent workflow locally with no API key">Run Demo</button>
-                <button class="btn ink sm" id="send" type="button">Run Live</button>
+                <button class="btn ink sm" id="send" data-agent-check="send" type="button">Run Live</button>
               </div>
             </div>
           </div>
@@ -1636,29 +1637,29 @@
             <span class="card-eyebrow">Bring Your Own AI Key</span>
             <h2 class="card-title">Connect Your AI Model (BYOK)</h2>
           </div>
-          <span class="card-badge">Browser memory only</span>
+          <span class="card-badge">This tab only</span>
         </div>
-        <p class="psub">Plug in OpenAI, Gemini, Groq, or OpenRouter. Your browser calls your provider directly (or via stateless <code>/api/relay</code>) and your key is never stored or shared with other sites.</p>
+        <p class="psub">Plug in OpenAI, Gemini, Groq, or OpenRouter. Your browser calls your provider directly. This tab keeps the key in session storage. It never falls back to an origin relay.</p>
 
         <div class="presets" id="presets"></div>
 
         <div class="field-grid">
           <div>
             <label class="field-label" for="base">Base URL (OpenAI-compatible)</label>
-            <input class="text-input" id="base" placeholder="https://api.openai.com/v1" autocomplete="url" />
+            <input class="text-input" id="base" value="https://api.openai.com/v1" placeholder="Provider API base" autocomplete="url" />
           </div>
           <div>
             <label class="field-label" for="key">API Key</label>
-            <input class="text-input" id="key" type="password" placeholder="sk-... / AIza... / gsk_..." autocomplete="off" />
+            <input class="text-input" id="key" data-agent-check="key" type="password" placeholder="sk-... / AIza... / gsk_..." autocomplete="off" />
           </div>
           <div>
             <label class="field-label" for="model">Model ID</label>
-            <input class="text-input" id="model" placeholder="gpt-4o-mini" autocomplete="off" />
+            <input class="text-input" id="model" value="gpt-4o-mini" placeholder="Model ID" autocomplete="off" />
           </div>
         </div>
 
         <div class="btn-row">
-          <button class="btn ember" id="save" type="button">Activate Router</button>
+          <button class="btn ember" id="save" data-agent-check="key-save" type="button">Activate Router</button>
           <button class="btn ghost fixed-sm" id="clearrouter" type="button">Clear</button>
         </div>
         <div class="st" id="rstatus" role="status" aria-live="polite"></div>
@@ -1777,7 +1778,6 @@
 <script type="module">
 import {
   AuraRuntime,
-  normalizeChatUrl,
   validateRouterInputs,
   classifyRouterError,
   runSpecConformanceAudit,
@@ -2268,7 +2268,7 @@ function addEv(ev) {
   } else if (ev.type === "router_flagged") {
     detail = '<span class="k">' + esc(ev.badge || ev.field || "FLAGGED") + '</span> <span class="d">' + esc(String(ev.message || "").slice(0, 68)) + '</span>';
   } else if (ev.type === "router_verified") {
-    detail = '<span class="k">' + esc(ev.model || "router") + '</span> <span class="d">' + (ev.viaRelay ? "via relay" : "direct") + '</span>';
+    detail = '<span class="k">' + esc(ev.model || "router") + '</span> <span class="d">' + "direct" + '</span>';
   } else if (ev.type === "peer_denied") {
     detail = '<span class="k">' + esc(ev.origin || "peer") + '</span> <span class="d">consent denied (fail closed)</span>';
   } else if (ev.agent) {
@@ -2553,9 +2553,6 @@ async function initRouter() {
     if (check.ok) {
       const verifiedModel = check.model || savedModel || "gpt-4o-mini";
       rt.setRouter({ baseUrl: savedBase, apiKey: savedKey, model: verifiedModel });
-      if (check.viaRelay) {
-        try { rt._preferRelayFor = normalizeChatUrl(savedBase); } catch {}
-      }
       clearAttn();
       $("rstatus").className = "st ok";
       $("rstatus").textContent = "Verified & active: " + verifiedModel;
@@ -2613,7 +2610,7 @@ async function initRouter() {
     rt.setRouter({ demo: true, model: demoInfo.model || "default" });
     $("rstatus").className = "st ok";
     $("rstatus").textContent = "Built-in live router ready (or enter BYOK / click Spec Demo).";
-    $("mode-badge").textContent = "Live Relay Ready";
+    $("mode-badge").textContent = "Server demo ready";
     $("mode-badge").className = "card-badge emerald";
   } else if (!rt.hasActiveRouter()) {
     $("rstatus").className = "st";
@@ -2689,9 +2686,6 @@ async function activateByok() {
     const verifiedModel = check.model || model;
     saveStorage(base, verifiedModel, key);
     rt.setRouter({ baseUrl: base, apiKey: key, model: verifiedModel });
-    if (check.viaRelay) {
-      try { rt._preferRelayFor = normalizeChatUrl(base); } catch {}
-    }
     clearAttn();
     $("rstatus").className = "st ok";
     $("rstatus").textContent = "Verified & active: " + verifiedModel;
@@ -2731,7 +2725,7 @@ $("clearrouter").onclick = async () => {
     rt.setRouter({ demo: true, model: demoInfo.model || "default" });
     $("rstatus").className = "st ok";
     $("rstatus").textContent = "Built-in live router ready (or enter BYOK / click Spec Demo).";
-    $("mode-badge").textContent = "Live Relay Ready";
+    $("mode-badge").textContent = "Server demo ready";
     $("mode-badge").className = "card-badge emerald";
   } else {
     rt.setRouter(null);

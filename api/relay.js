@@ -1,4 +1,4 @@
-// AURA Agentic Web - stateless BYOK + optional server-demo Edge inference relay.
+// AURA Agentic Web - server-owned demo inference only. Browser credentials are rejected.
 // Runs on Vercel Edge Runtime (Web Standard Request/Response + ReadableStream)
 // so SSE completions (stream: true -> text/event-stream) pipe directly to the
 // browser with zero buffering and up to 300s streaming duration (eliminating
@@ -17,7 +17,7 @@ const MAX_BODY_BYTES = 4 * 1024 * 1024;
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
-    "Content-Type, Accept, Authorization, x-target-url, x-use-demo",
+    "Content-Type, Accept, x-use-demo",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
   "Access-Control-Expose-Headers": "x-upstream-content-type",
   "Cache-Control": "no-store",
@@ -381,6 +381,18 @@ export default async function handler(req) {
     });
   }
 
+  // This route only accepts the server-configured demo. Deny an attempt
+  // to hand the edge either visitor authorization or a custom destination.
+  const useDemo = getHeader(req, "x-use-demo") === "1";
+  if (getHeader(req, "authorization")) {
+    return jsonResponse(401, {error: {code: "visitor_relay_disabled",
+      message: "Visitor credentials must go directly to your selected provider."}});
+  }
+  if (!useDemo || getHeader(req, "x-target-url")) {
+    return jsonResponse(400, {error: {code: "visitor_relay_disabled",
+      message: "The edge only accepts the built-in demo."}});
+  }
+
   let bodyObj;
   try {
     bodyObj = await parseJsonBody(req);
@@ -402,17 +414,16 @@ export default async function handler(req) {
     });
   }
 
-  const useDemo = getHeader(req, "x-use-demo") === "1";
   let targetUrl = "";
   let authHeader = "";
   let outBody = bodyObj;
 
-  if (useDemo) {
+  {
     if (!isAllowedDemoCaller(req)) {
       return jsonResponse(403, {
         error: {
           message:
-            "Demo router is only available from the AURA web app; supply BYOK headers for external callers.",
+            "The built-in demo is available from the AURA web app only.",
         },
       });
     }
@@ -440,33 +451,6 @@ export default async function handler(req) {
       outBody.model = demo.model;
     } else if (!outBody.model || outBody.model === "default") {
       outBody.model = "gpt-4o-mini";
-    }
-  } else {
-    const validTarget = validateByokTargetUrl(getHeader(req, "x-target-url"));
-    if (!validTarget) {
-      return jsonResponse(400, {
-        error: {
-          message:
-            "Invalid Base URL: must be a public HTTPS OpenAI-compatible endpoint.",
-          code: "invalid_base_url",
-          field: "baseUrl",
-        },
-      });
-    }
-    targetUrl = validTarget;
-    authHeader = getHeader(req, "authorization");
-    if (
-      authHeader &&
-      (/[\0\r\n]/.test(authHeader) || /[^\x20-\x7e\t]/.test(authHeader))
-    ) {
-      return jsonResponse(401, {
-        error: {
-          message:
-            "Invalid API key: contains illegal non-ASCII or control characters.",
-          code: "invalid_api_key",
-          field: "apiKey",
-        },
-      });
     }
   }
 

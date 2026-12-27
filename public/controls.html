@@ -1,0 +1,68 @@
+<!doctype html><html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Persona Switch | AURA Agentic Web</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#1e1b19;--red:#c44620;--mint:#08785d;--mist:#f3efe9}
+body{margin:0;font:18px/1.38 "Segoe UI",system-ui,sans-serif;color:var(--ink);background:radial-gradient(ellipse at 90% 2%,#fce5d3,transparent 42%),#f7f4ef;min-height:100vh}
+main{max-width:1432px;margin:auto;padding:32px 34px 68px}a{color:inherit;text-decoration:none}button,a,input,textarea{font:inherit}
+button,a{cursor:pointer}button{font-weight:600;border-radius:75px;padding:14px 25px;border:0;background:var(--ink);color:white}
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--red);outline-offset:5px}button:disabled{cursor:default;opacity:.46}
+header,nav,.line,.switch,.row,.actions{display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+header,.switch,nav{gap:8px}.mark{display:inline-block;width:29px;height:29px;vertical-align:-6px;margin-right:9px;background:radial-gradient(circle,#ff7840 14%,#c7441c 15%,#25221e 55%);border-radius:50%}
+.logo{font-size:24px;letter-spacing:-1px}em{font-family:Georgia,serif;font-weight:400;color:var(--red)}
+nav a,.switch,.logo{background:#ffffffe6;border-radius:99px;border:1px solid #0001;padding:11px 20px;box-shadow:0 4px 10px #23201a09}
+nav a{font-size:16px;font-weight:600}nav a:hover{background:#efe8e1}h1,h2,h3,p,small{margin:0}h1{font-size:61px;font-weight:600;letter-spacing:-3px;line-height:1.08}
+h2{font-size:29px;letter-spacing:-.9px;font-weight:600;margin-bottom:6px}h3{font-size:24px;font-weight:600;letter-spacing:-.6px}
+small,.tag,dt{font:600 16px Consolas,monospace;letter-spacing:1px;text-transform:uppercase}
+.tag{color:var(--red);padding:0 0 12px}.intro{padding:52px 0 35px;align-items:flex-end}.intro p{margin-top:14px;color:#55514d;font-size:21px}
+.switch{padding:6px}.switch button{padding:15px 26px;background:transparent;color:var(--ink)}.switch button[aria-pressed=true]{background:var(--ink);color:white}
+section{display:grid;grid-template-columns:1.1fr 1fr;gap:24px}
+article,aside{border-radius:29px;padding:34px 38px;box-shadow:0 13px 30px #2b170d0b;border:1px solid #0001;background:white;min-width:0}
+article{min-height:458px}.sub{color:#625b55;font-size:17px;margin-bottom:27px}.chip{background:#e2f3e9;font-size:15px;font-weight:650;padding:9px 15px;color:var(--mint);border-radius:22px}
+label{display:block;font-weight:600;font-size:17px;margin:16px 0 7px}input,textarea{width:100%;border-radius:12px;padding:14px 16px;border:1px solid #e1dbd3;background:#f9f7f3;color:var(--ink);resize:none}
+textarea{font-size:18px;height:95px}.actions{margin-top:12px;justify-content:flex-start;gap:11px}button.secondary{background:var(--mist);color:#39332e}button.alert{background:#fae5db;color:#ac3017}
+#message{margin-top:20px;border-left:4px solid #36806b;background:#e3f4ee;color:#174e3e;padding:15px 20px;border-radius:11px;font-size:18px}
+#message[data-state=hold]{background:#fff0e9;color:#8b3013;border-color:#d95323}
+aside{background:linear-gradient(153deg,#24211f,#171616);color:#fffbf6}
+aside .sub{color:#c2bbb3;margin:8px 0 18px}aside .chip{background:#163e31;color:#9ce7c6}
+ol{list-style:none;padding:0;margin:17px 0 22px;min-height:206px}li{border-bottom:1px solid #ffffff16;padding:13px 0;display:grid;grid-template-columns:40px 1fr;column-gap:12px;font-size:19px}
+li span{font:18px Consolas;color:#f6a57d;align-self:center}li[data-type=ok] span{color:#8ee3ca}
+figcaption{color:#c2bab2;font:17px Consolas;line-height:1.55}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:11px;margin-top:16px}.grid div{padding:18px 19px;background:var(--mist);border-radius:15px}
+dt{color:#71665c}dd{font-size:24px;font-weight:600;letter-spacing:-.6px;margin:7px 0 0}.notice{margin:26px 4px;color:#655e55;font-size:16px}
+dialog{max-width:556px;border:0;box-shadow:0 30px 80px #281f1b42;border-radius:26px;padding:34px;color:var(--ink)}
+dialog::backdrop{background:#17131082;backdrop-filter:blur(3px)}dialog p{margin:17px 0 23px}dialog .actions{justify-content:flex-end}[hidden]{display:none!important}
+@media(max-width:880px){main{padding:20px} section{grid-template-columns:1fr} h1{font-size:40px} .intro{gap:15px;padding:30px 0}article,aside{padding:23px} .actions button{font-size:16px}nav a{padding:8px 14px}.switch button{padding:11px 18px}.grid{grid-template-columns:1fr}dd{font-size:21px}}
+</style></head>
+<body><main>
+<header><a href="/" class="logo"><span class="mark"></span><strong>AURA</strong> <em>Agentic Web</em></a>
+<nav><a href="/">Studio</a><a href="/validator.html">Conformance Auditor ↗</a></nav></header>
+<div class="row intro"><div><div class="tag">AURA-CORE &nbsp; / &nbsp; PERSONA SWITCH</div>
+<h1>One request, <em>two roles.</em></h1><p>Review a workflow receipt before it leaves the requester’s desk.</p></div>
+<div class="switch" aria-label="Persona Switch"><button id="requester" aria-pressed="true">Requester</button><button id="approver" aria-pressed="false">Approver</button></div></div>
+<section>
+<article><div id="draft">
+<div class="line"><h2>Prepare a receipt</h2><span class="chip">Requester</span></div>
+<p class="sub">Only the network name, roles and execution limits can be included.</p>
+<label for="subject">Source</label><input id="subject" readonly value="/aura-core.json">
+<label for="note">Imported note <span style="font-weight:400;color:#817469"> · Untrusted, kept outside the agent prompt</span></label>
+<textarea id="note" maxlength="600">Check the role names and the call budget before the handoff.</textarea>
+<div class="actions"><button id="queue">Request review</button><button id="attack" class="alert">Try injection</button><button id="restore" class="secondary">Reset note</button></div>
+</div>
+<div id="review" hidden>
+<div class="line"><h2>Check the scope</h2><span class="chip">Approver</span></div>
+<p class="sub">This tab can prepare one local receipt. No remote writes.</p>
+<dl class="grid" id="scope"></dl>
+<div class="actions"><button id="inspect">Review consent</button><button id="decline" class="secondary">Decline</button><button id="download" hidden>Save receipt</button></div>
+</div>
+<div id="message" role="status">Read the network to prepare a request.</div></article>
+<aside><div class="line"><h2>Decision trace</h2><span class="chip" id="state">Browser only</span></div><p class="sub">Read-only evidence from the loaded network.</p>
+<ol id="events" aria-live="polite"></ol>
+<figcaption>website_read_evidence()<br>Private fields excluded · No provider key required</figcaption></aside>
+</section><p class="notice">This local role walkthrough uses a single browser tab. Persona switching demonstrates consent, with no claim of separate authenticated users.</p>
+</main>
+<dialog id="consent"><div class="tag">ONE-TIME CONSENT</div><h2>Prepare this receipt?</h2>
+<p>Include the network name, its five roles and the execution limits. Keep the note, API key and private context out. Nothing is sent to a peer.</p>
+<div class="actions"><button id="cancel" class="secondary">Cancel</button><button id="allow">Allow once</button></div></dialog>
+<script type="module" src="./controls.js"></script></body></html>

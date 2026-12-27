@@ -56,10 +56,17 @@ AURA Agentic Web publishes a portable 5-agent Neuro SAN network as open static J
   - Built-in **Spec Protocol Demo (`runSpecDemo`)** traversing the loaded Neuro SAN graph locally with zero API key required.
   - Full BYOK OpenAI-compatible SSE streaming (`stream: true` via `ReadableStream`, preserving `reasoning_content` across tool-call turns) with live handshake validation and field-level error flagging (`INVALID BASE URL`, `INVALID API KEY`, `INVALID MODEL`).
 - **Stateless Vercel Edge SSE Relay ([`api/relay.js`](./api/relay.js)):**
-  - Browser attempts direct `fetch()` to the visitor's BYOK endpoint first and transparently falls back to `POST /api/relay` only if CORS blocks direct access.
+  - The browser sends visitor credentials only to the selected provider. A failed connection, CORS rejection, redirect or provider error never enables an origin relay. The edge rejects visitor Authorization headers and custom destinations.
   - Runs on Vercel Edge Runtime (`runtime: "edge"`) with zero buffering, SSRF protection, zero credential storage/logging, and optional zero-setup server demo mode (`DEMO_BASE_URL`, `DEMO_API_KEY`, `DEMO_MODEL`).
 
 ---
+
+## Consent and site evidence
+
+- The orchestrator can call the read-only site action website_read_evidence to retrieve the active five-role network, bounds and private-context policy.
+- The Persona Switch view at /controls.html is a single-tab consent demonstration. Select Requester to queue the three permitted fields, then Approver to decline or allow one local receipt. It does not grant a production identity or send private notes to a peer.
+- The API Keys view stores a visitor key in tab-scoped session storage until cleared. Only a separate, selected provider receives it. The built-in demo uses a separate server credential.
+- The community conformance auditor is at /validator.html. Its self-check is separate from the upstream Stage 1 checker.
 
 ## Automated Verification & Local Development
 

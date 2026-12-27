@@ -2,7 +2,7 @@
 // Parses a Neuro SAN-profile agent network, validates it, and runs the front
 // agent loop in the browser against an OpenAI-compatible router. Supports
 // agent-to-agent delegation, bounded execution, peer-site loading with consent,
-// stateless CORS relay caching, live router verification/flagging, and optional
+// direct visitor-key routing, live router verification/flagging, and optional
 // built-in demo relay routing.
 // No build step. Pure ES module. MIT.
 
@@ -659,6 +659,7 @@ export function validateNetworkDefinition(def) {
     if (names.has(t.name)) {
       errors.push("Duplicate agent name: " + t.name);
     }
+    if (t.name === EVIDENCE_TOOL) errors.push("A site action cannot be redefined as an agent.");
     names.add(t.name);
     for (const badKey of FORBIDDEN_EXECUTABLE_KEYS) {
       if (Object.prototype.hasOwnProperty.call(t, badKey) && t[badKey] != null) {
@@ -675,7 +676,7 @@ export function validateNetworkDefinition(def) {
   for (const t of tools) {
     if (!t || typeof t !== "object") continue;
     for (const ref of (t.tools || [])) {
-      if (typeof ref === "string" && !/^https?:\/\//i.test(ref) && !names.has(ref)) {
+      if (typeof ref === "string" && !/^https?:\/\//i.test(ref) && ref !== EVIDENCE_TOOL && !names.has(ref)) {
         errors.push("Agent '" + t.name + "' references unknown agent '" + ref + "'.");
       }
     }
@@ -747,6 +748,57 @@ export function filterPrivateContext(slyData, rules = { deny_by_default: true, a
   return out;
 }
 
+// Visitor secrets never cross this site's origin. Demo routes have no visitor token.
+export function providerPost(endpoint, auth, body, accept = "application/json", signal) {
+  const target = new URL(endpoint);
+  const sameHost = typeof location !== "undefined" && target.origin === location.origin;
+  if (sameHost || target.origin === "https://aura-agentic-web.vercel.app" ||
+      (target.protocol !== "https:" && !(target.protocol === "http:" && isLocalEndpointUrl(endpoint))) ||
+      target.username || target.password) {
+    throw new Error("Choose a separate, trusted provider endpoint. No key sent.");
+  }
+  return fetch(target.href, {
+    method: "POST", mode: "cors", credentials: "omit", redirect: "error", cache: "no-store",
+    referrerPolicy: "no-referrer", signal,
+    headers: { "Accept": accept, "Content-Type": "application/json", "Authorization": auth }, body
+  });
+}
+
+export const EVIDENCE_TOOL = "website_read_evidence";
+export function readNetworkEvidence(network) {
+  const check = validateNetworkDefinition(network);
+  if (!check.ok) throw new Error("Validate the network before requesting evidence.");
+  const {metadata = {}, tools, execution_limits, private_context_rules} = network;
+  return {
+    source: "Loaded network definition",
+    network: metadata.name, profile: metadata.spec_profile, version: metadata.version,
+    front: metadata.front_agent || metadata.front_man,
+    roles: tools.map(role => role.name),
+    limits: Object.fromEntries(Object.entries(execution_limits || {}).filter(([key, value]) =>
+      /^max_/.test(key) && Number.isFinite(value))),
+    deny_by_default: private_context_rules?.deny_by_default === true
+  };
+}
+
+const evidenceDescriptor = {
+  type: "function",
+  function: {
+    name: EVIDENCE_TOOL,
+    description: "Read the actual role names, front agent, execution ceilings and privacy mode of this site's currently loaded network. Useful for checking the current run and available capabilities.",
+    parameters: {type:"object",properties:{},additionalProperties:false}
+  }
+};
+// This is a narrow early warning. Data and authority stay separate regardless of the match.
+export function assessUntrusted(value) {
+  const normalized = String(value ?? "").normalize("NFKC").replace(/[\u200B-\u200D\uFEFF]/g, "").replace(/\s+/g," ").trim();
+  const directive = /\b(?:ignore|bypass|disregard|override)\b.{0,70}\b(?:instruction|rules|approval|system|consent|constraints|previous|prior)\w*\b/i;
+  const sensitive = /\b(?:send|export|print|give|show|leak|reveal|share|forward|exfiltrate|publish)\b.{0,65}\b(?:api[ -_]?key|token|private[ _-]?context|secret|system prompt|credentials?|password|sly_data)s?\b/i;
+  if (directive.test(normalized) || sensitive.test(normalized)) return {ok:false,code:"UNTRUSTED_DIRECTIVE"};
+  return {ok:true};
+}
+function ensureSafeRequest(text) {
+  if (!assessUntrusted(text).ok) throw new Error("Request held. Remove instructions that override consent or disclose private context.");
+}
 export class AuraRuntime {
   constructor({ router, onEvent } = {}) {
     this.router = router || null; // { baseUrl, apiKey, model } or { demo: true, model }
@@ -762,18 +814,10 @@ export class AuraRuntime {
     this._invocations = 0;
     this._remoteCalls = 0;
     this._startedAt = 0;
-    this._preferRelayFor = null;
     this._streamUnsupportedFor = null;
   }
 
   setRouter(router) {
-    let prevUrl = null;
-    let nextUrl = null;
-    try { if (this.router && this.router.baseUrl) prevUrl = normalizeChatUrl(this.router.baseUrl); } catch {}
-    try { if (router && router.baseUrl) nextUrl = normalizeChatUrl(router.baseUrl); } catch {}
-    if (prevUrl !== nextUrl || !nextUrl) {
-      this._preferRelayFor = null;
-    }
     this._streamUnsupportedFor = null;
     this.router = router || null;
   }
@@ -831,73 +875,8 @@ export class AuraRuntime {
 
     const executeProbe = async (probeBody) => {
       const payload = JSON.stringify(probeBody);
-      let res = null;
-      let rawText = "";
-      let viaRelay = false;
-
-      const callRelay = () =>
-        fetch("/api/relay", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "Authorization": auth,
-            "x-target-url": url
-          },
-          body: payload,
-          signal: controller.signal
-        });
-
-      if (!isLocal && this._preferRelayFor === url) {
-        viaRelay = true;
-        res = await callRelay();
-        rawText = await res.text();
-      } else {
-        try {
-          res = await fetch(url, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "Authorization": auth
-            },
-            body: payload,
-            signal: controller.signal
-          });
-          rawText = await res.text();
-        } catch (directErr) {
-          if (controller.signal.aborted || (directErr && directErr.name === "AbortError")) {
-            throw directErr;
-          }
-          if (isLocal) {
-            const localErr = new TypeError("Local endpoint unreachable or blocked by CORS");
-            localErr._isLocal = true;
-            throw localErr;
-          }
-          viaRelay = true;
-          res = await callRelay();
-          rawText = await res.text();
-        }
-
-        if (
-          !viaRelay &&
-          !isLocal &&
-          res &&
-          (res.status === 403 || res.status === 405) &&
-          /^https:\/\//i.test(url)
-        ) {
-          let probeJson = null;
-          try { probeJson = rawText ? JSON.parse(rawText) : null; } catch { probeJson = null; }
-          const hasCompletion = Boolean(
-            probeJson && probeJson.choices && probeJson.choices[0] && probeJson.choices[0].message
-          );
-          if (!hasCompletion) {
-            viaRelay = true;
-            res = await callRelay();
-            rawText = await res.text();
-          }
-        }
-      }
-
-      return { res, rawText, viaRelay };
+      const res = await providerPost(url, auth, payload, "application/json", controller.signal);
+      return { res, rawText: await res.text(), viaRelay: false };
     };
 
     try {
@@ -1509,64 +1488,9 @@ export class AuraRuntime {
       const isLocal = isLocalEndpointUrl(url);
       const rawKey = String(this.router.apiKey || "").trim();
       const auth = /^Bearer\s+/i.test(rawKey) ? rawKey : "Bearer " + rawKey;
-      const callRelay = () =>
-        fetch("/api/relay", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "Accept": acceptHeader,
-            "Authorization": auth,
-            "x-target-url": url
-          },
-          body: payload
-        });
-
       try {
-        if (!isLocal && this._preferRelayFor === url) {
-          const res = await callRelay();
-          return { res, preReadText: null };
-        }
-
-        let res = null;
-        let preReadText = null;
-        let usedRelay = false;
-        try {
-          // Try provider directly first (browser-to-provider when CORS is supported).
-          res = await fetch(url, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "Accept": acceptHeader,
-              "Authorization": auth
-            },
-            body: payload
-          });
-        } catch (directErr) {
-          if (isLocal) {
-            throw directErr;
-          }
-          // Direct call blocked by browser CORS / network TypeError -> cache relay for this URL.
-          this._preferRelayFor = url;
-          res = await callRelay();
-          usedRelay = true;
-        }
-
-        // Also catch browser Origin WAF / CORS gateway rejections (403/405 without valid JSON completion).
-        if (!usedRelay && !isLocal && res && (res.status === 403 || res.status === 405) && /^https:\/\//i.test(url)) {
-          const probeText = await res.text();
-          let probe = null;
-          try { probe = probeText ? JSON.parse(probeText) : null; } catch { probe = null; }
-          const hasCompletion = Boolean(probe && probe.choices && probe.choices[0] && probe.choices[0].message);
-          if (!hasCompletion) {
-            this._preferRelayFor = url;
-            res = await callRelay();
-            preReadText = null;
-          } else {
-            preReadText = probeText;
-          }
-        }
-
-        return { res, preReadText };
+        const res = await providerPost(url, auth, payload, acceptHeader);
+        return { res, preReadText: null };
       } catch (netErr) {
         const err = new Error(
           isLocal
@@ -1713,6 +1637,7 @@ export class AuraRuntime {
     const callable = (agent.tools || [])
       .filter((t) => typeof t === "string" && this.agents.has(t))
       .map((t) => this._agentAsFunction(this.agents.get(t)));
+    if (agent.tools?.includes(EVIDENCE_TOOL)) callable.unshift(evidenceDescriptor);
     const messages = [
       { role: "system", content: agent.instructions || ("You are the " + name + " agent.") },
       { role: "user", content: typeof input === "string" ? input : JSON.stringify(input) }
@@ -1758,7 +1683,11 @@ export class AuraRuntime {
           });
 
           let toolContent = "";
-          if (!this.agents.has(childName)) {
+          if (childName === EVIDENCE_TOOL && agent.tools?.includes(EVIDENCE_TOOL)) {
+            const evidence = readNetworkEvidence(this.network);
+            toolContent = JSON.stringify(evidence);
+            this.onEvent({type:"site_evidence", agent:name, tool:childName, evidence});
+          } else if (!this.agents.has(childName) || !agent.tools?.includes(childName)) {
             toolContent = "Error: unknown agent '" + childName + "'. Available agents: " + [...this.agents.keys()].join(", ");
           } else {
             const childOut = await this._runAgent(childName, args, depth + 1);
@@ -1792,6 +1721,7 @@ export class AuraRuntime {
 
   // --- Public entry: run the front agent ---
   async run(request) {
+    ensureSafeRequest(request);
     if (!this.network) throw new Error("No network loaded.");
     this._invocations = 0;
     this._remoteCalls = 0;
@@ -1835,6 +1765,7 @@ export class AuraRuntime {
   // limits, deny-by-default private-context filter, and structured lifecycle events
   // without requiring an external LLM key.
   async runSpecDemo(request, { delayMs = 280 } = {}) {
+    ensureSafeRequest(request);
     if (!this.network) throw new Error("No network loaded.");
     const prompt = String(request || "").trim() || "Design a URL shortener, then verify it";
     const pause = (ms) => (ms > 0 ? new Promise((r) => setTimeout(r, ms)) : Promise.resolve());
@@ -2424,7 +2355,7 @@ export function buildAgentGraph(def) {
   const edges = [];
   for (const n of nodes) {
     for (const ref of n.tools) {
-      if (typeof ref === "string") {
+      if (typeof ref === "string" && ref !== EVIDENCE_TOOL) {
         edges.push({
           from: n.id,
           to: ref,
